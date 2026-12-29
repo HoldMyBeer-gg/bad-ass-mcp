@@ -375,7 +375,10 @@ async def wait_for_text(
         role=role,
         name=name,
     )
-    value = await _wait(b, steps)
+    try:
+        value = await _wait(b, steps)
+    except ValueError as e:
+        return {"ok": False, "error": str(e)}
     if value is not None:
         return {"ok": True, "value": value}
     step = {
@@ -413,7 +416,8 @@ def screenshot(window_id: str | None = None, output_path: str | None = None) -> 
     back {ok, path, width, height}. Strongly preferred for any real-window
     capture, since base64-inline screenshots routinely overflow the response
     token budget. Without output_path, returns {ok, data, width, height}
-    with base64-encoded PNG bytes.
+    with base64-encoded PNG bytes. An existing file is replaced only if it
+    is a PNG.
 
     width/height are pixel dimensions; on retina displays a window with
     720×450 logical points captures at 1440×900 px. Divide by the window's
@@ -432,13 +436,15 @@ def screenshot(window_id: str | None = None, output_path: str | None = None) -> 
     import base64
 
     try:
+        if output_path:
+            output_path = _backend().screenshot_target(output_path)
         data = _backend().screenshot(window_id, output_path)
     except (ValueError, RuntimeError) as e:
         return {"ok": False, "error": str(e)}
     if output_path:
         import os
 
-        target = os.path.realpath(os.path.expanduser(output_path))
+        target = output_path
         if not os.path.exists(target):
             return {"ok": False, "error": "Screenshot failed"}
         result: dict = {"ok": True, "path": target}

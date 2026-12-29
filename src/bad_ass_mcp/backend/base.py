@@ -6,6 +6,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Generator
 from typing import Any
 
+from ..patterns import Pattern
 from ..types import ActionResult, BlockedByDialog, ElementHandle, StaleHandleError, WindowInfo
 
 _MAX_SEQUENCE_STEPS = 500
@@ -499,15 +500,13 @@ class DesktopBackend(ABC):
         role: str | None = None,
         name: str | None = None,
     ) -> Generator[None, None, Any]:
-        import re
-
         want = _nfc(text) if text is not None else None
-        rx = re.compile(pattern) if pattern else None
+        rx = Pattern(pattern) if pattern else None
 
         def matches(value: str) -> bool:
             got = _nfc(value)
             if rx is not None:
-                return rx.search(got) is not None
+                return rx.found_in(got)
             if want is None:
                 return False
             return (want in got) if contains else (got == want)
@@ -634,6 +633,27 @@ class DesktopBackend(ABC):
         that have no a11y path (editors that only accept drops from another
         panel, canvas reorder, sliders)."""
         raise NotImplementedError("drag is not implemented for this platform yet")
+
+    @staticmethod
+    def screenshot_target(output_path: str) -> str:
+        """Where a screenshot may be written: a new file, an empty one, or
+        in place of another PNG. Raises ValueError for anything else, so a
+        wrong path cannot cost the user a file. A link is followed first."""
+        import os
+
+        target = os.path.realpath(os.path.expanduser(output_path))
+        if not os.path.exists(target):
+            return target
+        if not os.path.isfile(target):
+            raise ValueError(f"{target!r} is not a file")
+        try:
+            with open(target, "rb") as f:
+                head = f.read(8)
+        except OSError as e:
+            raise ValueError(f"cannot write to {target!r}: {e}") from e
+        if head and head != b"\x89PNG\r\n\x1a\n":
+            raise ValueError(f"{target!r} already exists and is not a PNG, so it was left alone")
+        return target
 
     @staticmethod
     def _recording_target(output_path: str) -> tuple[str, str]:
